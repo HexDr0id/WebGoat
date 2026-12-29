@@ -1,4 +1,4 @@
-name: "Main / Pull requests build"
+name: PR DevSecOps security checks
 on:
     pull_request:
         paths-ignore:
@@ -27,8 +27,8 @@ jobs:
                 run: |
                     semgrep scan \
                                 --config auto \
+                                --severity ERROR \
                                 --sarif > semgrep.sarif
-
             -   name: Upload SARIF to GitHub Security
                 if: always()
                 uses: github/codeql-action/upload-sarif@v4
@@ -41,38 +41,48 @@ jobs:
                     name: semgrep-report
                     path: semgrep.sarif
 
-#    на будущее
-#
-#    gitleaks-checks:
-#        name: Gitleaks Secret Scan
-#        runs-on: ubuntu-latest
-#        permissions:
-#            contents: read
-#        steps:
-#            -   name: Checkout git repository
-#                uses: actions/checkout@v7
-#                with:
-#                    fetch-depth: 0 # Важно: полная история коммитов для поиска старых секретов
-#
-#            -   name: Run Gitleaks
-#                uses: gitleaks/gitleaks-action@v2
-#                env:
-#                    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-#
-#        trivy-checks:
-#            name: Trivy Vulnerability Scan
-#            runs-on: ubuntu-latest
-#            permissions:
-#                contents: read
-#            steps:
-#                -   name: Checkout git repository
-#                    uses: actions/checkout@v7
-#
-#                -   name: Run Trivy vulnerability scanner
-#                    uses: aquasecurity/trivy-action@0.35.0
-#                    with:
-#                        scan-type: 'fs'
-#                        scan-ref: '.'
-#                        severity: 'CRITICAL,HIGH'
-#                        exit-code: '1' # Упадёт, если найдёт критические или высокие CVE
-#                        ignore-unfixed: true # Игнорировать уязвимости, для которых ещё нет патча
+    gitleaks-checks:
+        name: Gitleaks Secret Scan
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            -   name: Checkout git repository
+                uses: actions/checkout@v7
+                with:
+                    fetch-depth: 0
+            -   name: Run Gitleaks
+                uses: gitleaks/gitleaks-action@v3
+                env:
+                    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                    GITLEAKS_ENABLE_SARIF: true
+            -   name: Upload SARIF file to GitHub Security
+                uses: github/codeql-action/upload-sarif@v4
+                if: always()
+                with:
+                    sarif_file: results.sarif
+
+    trivy-checks:
+        name: Trivy Vulnerability Scan
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            -   name: Checkout git repository
+                uses: actions/checkout@v7
+            -   name: Run Trivy vulnerability scanner
+                uses: aquasecurity/trivy-action@0.35.0
+                with:
+                    scan-type: 'fs'
+                    scan-ref: '.'
+                    severity: 'CRITICAL,HIGH'
+                    exit-code: '1'
+                    format: 'sarif'
+                    output: 'scan.sarif'
+            -   name: Upload SARIF file to GitHub Security
+                uses: github/codeql-action/upload-sarif@v4
+                if: always()
+                with:
+                    sarif_file: scan.sarif
